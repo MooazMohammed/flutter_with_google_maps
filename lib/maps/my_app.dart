@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'dart:core';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_with_google_maps/core/functions/determine_location.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 class MyHomePage extends StatefulWidget {
@@ -9,7 +14,8 @@ class MyHomePage extends StatefulWidget {
 }
 
 class _MyHomePageState extends State<MyHomePage> {
-  GoogleMapController? _controller;
+  GoogleMapController? _mapController;
+  bool _isLoadingLocation = false;
   final Marker cairoTower = Marker(
     markerId: MarkerId('cairoTower'),
     position: LatLng(30.0459, 31.2243),
@@ -20,14 +26,67 @@ class _MyHomePageState extends State<MyHomePage> {
     icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
   );
 
-  final Polyline routeLine = Polyline(
-    polylineId: PolylineId("route_line"),
-    color: Colors.cyan,
-  );
+  final Set<Polyline> routeLine ={ 
+    Polyline(
+      polylineId: PolylineId("route_line"),
+
+      points: const <LatLng>[
+        LatLng(30.0444, 31.2357),
+        LatLng(30.0500, 31.2400),
+        LatLng(30.0600, 31.2500),
+      ],
+      color: Colors.cyan,
+    ),
+  };
+
+  Future<void> _moveToUserLocation(double lat, double lng) async {
+    if (_mapController == null) return;
+
+    await _mapController!.animateCamera(
+      CameraUpdate.newCameraPosition(
+        CameraPosition(target: LatLng(lat, lng), zoom: 20.0),
+      ),
+    );
+  }
+
+  Future<void> _getUserLocation() async {
+    if (_isLoadingLocation) {
+      return;
+    }
+
+    setState(() {
+      _isLoadingLocation = true;
+    });
+
+    try {
+      final Position position = await determinePosition();
+
+      if (!mounted) {
+        return;
+      }
+      _moveToUserLocation(position.latitude, position.longitude);
+    } on Exception catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text("Failed to get location: $e")));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoadingLocation = false;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text("Google Maps")),
+      appBar: AppBar(
+        title: Text("Google Maps"),
+        centerTitle: true,
+        elevation: 50,
+      ),
       body: GoogleMap(
         initialCameraPosition: CameraPosition(
           zoom: 10,
@@ -35,22 +94,21 @@ class _MyHomePageState extends State<MyHomePage> {
         ),
         mapType: MapType.hybrid,
         markers: {cairoTower},
+        polylines: routeLine,
 
         onMapCreated: (controller) {
-          _controller = controller;
+          _mapController = controller;
         },
+        myLocationEnabled: true,
+        myLocationButtonEnabled: true,
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          _controller?.animateCamera(
-            CameraUpdate.newCameraPosition(
-              CameraPosition(target: LatLng(29.206883, 31.180611), zoom: 15),
-            ),
-            duration: Duration(milliseconds: 1000),
-          );
-        },
-        child: Icon(Icons.location_on, color: Colors.redAccent, size: 35),
+        onPressed: _isLoadingLocation ? null : _getUserLocation,
+        child: _isLoadingLocation
+            ? const CircularProgressIndicator(color: Colors.white)
+            : const Icon(Icons.location_on),
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.miniStartFloat,
     );
   }
 }
